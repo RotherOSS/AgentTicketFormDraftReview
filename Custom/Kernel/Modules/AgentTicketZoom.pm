@@ -4,7 +4,7 @@
 # Copyright (C) 2001-2020 OTRS AG, https://otrs.com/
 # Copyright (C) 2019-2026 Rother OSS GmbH, https://otobo.io/
 # --
-# $origin: otobo - 578b4b19927f6318376c02e31788e2425e104116 - Kernel/Modules/AgentTicketZoom.pm
+# $origin: otobo - 51148e9a3529a9f6beaa22ae8318e0fca49a6fcd - Kernel/Modules/AgentTicketZoom.pm
 # --
 # This program is free software: you can redistribute it and/or modify it under
 # the terms of the GNU General Public License as published by the Free Software
@@ -1970,21 +1970,10 @@ sub MaskAgentZoom {
                     },
                 );
 
-                my $DFConfig = $DynamicFieldLookup{ $Field->{Name} };
-
-                # if we are dealing with a lens field pointing to a Set, get the config of the Set
-                if ( $DFConfig->{FieldType} eq 'Lens' ) {
-                    my $AttributeDF = $Kernel::OM->Get('Kernel::System::DynamicField')->DynamicFieldGet(
-                        ID => $DFConfig->{Config}{AttributeDF},
-                    );
-                    if ( $AttributeDF->{FieldType} eq 'Set' ) {
-                        $DFConfig = {
-                            $AttributeDF->%*,
-                            Name  => $DFConfig->{Name},
-                            Label => $DFConfig->{Label},
-                        };
-                    }
-                }
+                # resolve potential lens fields, supports lens on lens
+                my $DFConfig = $Self->_ResolveDFConfig(
+                    DynamicFieldConfig => $DynamicFieldLookup{ $Field->{Name} },
+                );
 
                 # set field
                 if ( $DFConfig->{FieldType} eq 'Set' ) {
@@ -2045,8 +2034,9 @@ sub MaskAgentZoom {
                             $LayoutObject->Block(
                                 Name => 'SetDynamicField',
                                 Data => {
-                                    Name  => $IncludeField{Name},
-                                    Label => $IncludeField{Label},
+                                    Name      => $IncludeField{Name},
+                                    Label     => $IncludeField{Label},
+                                    FieldType => $Self->_ResolveDFConfig( DynamicFieldConfig => $IncludeDFConfig )->{FieldType},
                                 }
                             );
                             $LayoutObject->Block(
@@ -2097,8 +2087,9 @@ sub MaskAgentZoom {
                     $LayoutObject->Block(
                         Name => 'StandardField',
                         Data => {
-                            Name  => $Field->{Name},
-                            Label => $Field->{Label},
+                            Name      => $Field->{Name},
+                            Label     => $Field->{Label},
+                            FieldType => $DFConfig->{FieldType},
                         },
                     );
 
@@ -3489,6 +3480,31 @@ sub _GetIncludedFieldOrdered {
     }
 
     return @Return;
+}
+
+sub _ResolveDFConfig {
+    my ( $Self, %Param ) = @_;
+
+    my $DynamicFieldObject = $Kernel::OM->Get('Kernel::System::DynamicField');
+
+    my $DynamicFieldConfig = $Param{DynamicFieldConfig};
+    my %Seen;
+
+    LENS:
+    while ( $DynamicFieldConfig->{FieldType} eq 'Lens' ) {
+        last LENS if !$DynamicFieldConfig->{Config}{AttributeDF};
+        last LENS if $Seen{ $DynamicFieldConfig->{ID} }++;
+
+        my $AttributeDFConfig = $DynamicFieldObject->DynamicFieldGet(
+            ID => $DynamicFieldConfig->{Config}{AttributeDF},
+        );
+
+        last LENS if !IsHashRefWithData($AttributeDFConfig);
+
+        $DynamicFieldConfig = $AttributeDFConfig;
+    }
+
+    return $DynamicFieldConfig;
 }
 
 # Rother OSS / AgentTicketFormDraftReview
